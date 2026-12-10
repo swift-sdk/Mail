@@ -27,6 +27,7 @@ public actor MailIndex {
     ) throws {
         database = try SQLiteDatabase(path: path)
         try database.execute(Self.schema)
+        try Self.migrate(database)
     }
 
     public static func exists(
@@ -44,7 +45,7 @@ public actor MailIndex {
             .appendingPathComponent("\(account).sqlite")
     }
 
-    static let schema = """
+    @_spi(Testing) public static let schema = """
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS mailboxes (
         name TEXT PRIMARY KEY,
@@ -139,6 +140,52 @@ public actor MailIndex {
     );
     """
 
+    /// Changes after the base schema, in order; `PRAGMA user_version` counts
+    /// those applied. Append only: an applied migration never changes.
+    @_spi(Testing) public static let migrations = [
+        // 1: unsubscribe methods, and who was left. The headers were not kept
+        // before, so every mailbox is fetched again on the next sync; plans,
+        // the journal and decisions stay.
+        """
+        ALTER TABLE messages ADD COLUMN unsubscribe_url TEXT;
+        ALTER TABLE messages ADD COLUMN unsubscribe_mailto TEXT;
+        ALTER TABLE messages ADD COLUMN unsubscribe_one_click INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE IF NOT EXISTS unsubscriptions (
+            key TEXT PRIMARY KEY,
+            method TEXT NOT NULL,
+            target TEXT NOT NULL,
+            at REAL NOT NULL,
+            outcome TEXT NOT NULL
+        );
+        DELETE FROM messages;
+        DELETE FROM recipients;
+        UPDATE mailboxes SET uid_next = 1, synced_at = NULL;
+        """,
+    ]
+
+    /// The schema version: how many of `migrations` this index has applied.
+    public func schemaVersion() throws -> Int {
+        try Self.version(database)
+    }
+
+    private static func version(
+        _ database: SQLiteDatabase
+    ) throws -> Int {
+        try database.query("PRAGMA user_version").first?.first?.int ?? 0
+    }
+
+    private static func migrate(
+        _ database: SQLiteDatabase
+    ) throws {
+        let applied = try version(database)
+        for (number, migration) in migrations.enumerated() where number >= applied {
+            try database.transaction {
+                try database.execute(migration)
+                try database.execute("PRAGMA user_version = \(number + 1)")
+            }
+        }
+    }
+
     // MARK: - Mailbox state
 
     public struct MailboxState: Sendable, Equatable {
@@ -224,8 +271,9 @@ public actor MailIndex {
                     list_id, unsubscribable, precedence, auto_submitted,
                     spf, dkim, dmarc,
                     attachment_count, attachment_types, attachment_names,
-                    labels, is_sent
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    labels, is_sent,
+                    unsubscribe_url, unsubscribe_mailto, unsubscribe_one_click
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 messages.map { message in
                     [
@@ -246,6 +294,9 @@ public actor MailIndex {
                             Self.joined(message.attachments.compactMap(\.filename)),
                             Self.joined(message.labels),
                             SQLiteValue(message.isSent),
+                            SQLiteValue(message.unsubscribe?.raw.url),
+                            SQLiteValue(message.unsubscribe?.raw.mailto),
+                            SQLiteValue(message.unsubscribe?.oneClick ?? false),
                         ]
                 }
             )

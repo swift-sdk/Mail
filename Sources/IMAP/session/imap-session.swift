@@ -418,6 +418,26 @@ public actor IMAPSession {
         try await raw(uid).map(ReceivedMessage.init(parsing:))
     }
 
+    /// Full raw messages for `uids`, without setting `\Seen`, keyed by UID;
+    /// fetched `batchSize` at a time.
+    public func raws(
+        _ uids: [IMAPUID],
+        batchSize: Int = 50
+    ) async throws -> [IMAPUID: Data] {
+        var messages: [IMAPUID: Data] = [:]
+        var offset = 0
+        while offset < uids.count {
+            let batch = Array(uids[offset..<min(offset + max(1, batchSize), uids.count)])
+            for item in try await fetch(batch, items: "(UID BODY.PEEK[])") {
+                if let uid = item["UID"]?.number, let data = item["BODY[]"]?.data {
+                    messages[IMAPUID(UInt32(uid))] = data
+                }
+            }
+            offset += batch.count
+        }
+        return messages
+    }
+
     /// The personal namespace (RFC 2342): its prefix, such as `INBOX.` on many
     /// Dovecot servers, and its hierarchy separator. `nil` without `NAMESPACE`.
     public func personalNamespace() async throws -> (prefix: String, delimiter: Character?)? {

@@ -25,7 +25,8 @@ public struct IndexedMessage: Sendable, Equatable {
     public let size: Int?
     public let flags: Set<IMAPFlag>
     public let listID: String?
-    public let unsubscribable: Bool
+    /// How to leave the list, from `List-Unsubscribe` and `List-Unsubscribe-Post`.
+    public let unsubscribe: MailUnsubscribe?
     public let precedence: String?
     public let autoSubmitted: String?
     /// `pass`, `fail`, `softfail`, `none`… from `Authentication-Results`, when present.
@@ -39,7 +40,7 @@ public struct IndexedMessage: Sendable, Equatable {
 
     /// The header fields the index asks for with each summary.
     public static let headerFields = [
-        "List-Id", "List-Unsubscribe", "Precedence", "Auto-Submitted", "Authentication-Results", "Return-Path",
+        "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post", "Precedence", "Auto-Submitted", "Authentication-Results", "Return-Path",
     ]
 
     public init(
@@ -70,7 +71,7 @@ public struct IndexedMessage: Sendable, Equatable {
         self.size = summary.size
         self.flags = summary.flags
         self.listID = headers?["List-Id"].map(Self.listID)
-        self.unsubscribable = headers?["List-Unsubscribe"] != nil
+        self.unsubscribe = headers.flatMap(MailUnsubscribe.parse)
         self.precedence = headers?["Precedence"]?.trimmingCharacters(in: .whitespaces).lowercased()
         self.autoSubmitted = headers?["Auto-Submitted"]?.trimmingCharacters(in: .whitespaces).lowercased()
         self.spf = Self.result("spf", in: authentication)
@@ -79,6 +80,10 @@ public struct IndexedMessage: Sendable, Equatable {
         self.attachments = summary.structure?.attachments ?? []
         self.labels = summary.gmail?.labels ?? []
         self.isSent = sentMailbox || self.labels.contains("\\Sent")
+    }
+
+    public var unsubscribable: Bool {
+        unsubscribe != nil
     }
 
     /// `Nieuws <nieuws.example.org>` → `nieuws.example.org`.

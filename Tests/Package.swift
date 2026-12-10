@@ -25,6 +25,7 @@ let package = Package(
         .package(url: "https://github.com/swift-lco/IO.git", branch: "master"),
         .package(url: "https://github.com/swift-lco/Primitives.git", branch: "master"),
         .package(url: "https://github.com/swift-tooling/Testing.git", branch: "master"),
+        .package(url: "https://github.com/swift-dsl/SQLite.git", branch: "master"),
         .package(path: ".."),
     ],
     targets: [
@@ -45,6 +46,7 @@ let package = Package(
                 .product(name: "IO", package: "IO"),
                 .product(name: "Primitives", package: "Primitives"),
                 .product(name: "Testing", package: "Testing"),
+                .product(name: "SQLite", package: "SQLite"),
             ]
         ),
 

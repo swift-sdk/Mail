@@ -48,12 +48,18 @@ public struct MailMessage: Sendable {
     public var subject: String
     public var body: MailBody
     public var attachments: [MailAttachment]
-    /// Additional top-level headers, rendered after the standard ones.
+    /// The list a bulk message belongs to; renders `List-Id` and the unsubscribe headers.
+    public var list: MailList?
+    /// Additional top-level headers, rendered after the standard and list ones.
     public var headers: [MailHeaderField]
     /// Rendering time when `nil`.
     public var date: Date?
     /// Generated from the sender's domain when `nil`; written without angle brackets.
     public var messageID: String?
+    /// The SMTP envelope sender (`MAIL FROM`), where bounces go: a bounce
+    /// mailbox, per recipient for bulk mail. `from` when `nil`. Never rendered;
+    /// the receiving server records it as `Return-Path`.
+    public var envelopeSender: EmailAddress?
 
     public init(
         from: NamedAddress,
@@ -64,9 +70,11 @@ public struct MailMessage: Sendable {
         subject: String,
         body: MailBody,
         attachments: [MailAttachment] = [],
+        list: MailList? = nil,
         headers: [MailHeaderField] = [],
         date: Date? = nil,
-        messageID: String? = nil
+        messageID: String? = nil,
+        envelopeSender: EmailAddress? = nil
     ) {
         self.from = from
         self.to = to
@@ -76,9 +84,16 @@ public struct MailMessage: Sendable {
         self.subject = subject
         self.body = body
         self.attachments = attachments
+        self.list = list
         self.headers = headers
         self.date = date
         self.messageID = messageID
+        self.envelopeSender = envelopeSender
+    }
+
+    /// `envelopeSender`, else the `from` address.
+    public var bounceAddress: EmailAddress {
+        envelopeSender ?? from.address
     }
 
     /// Envelope recipients: `to`, `cc` and `bcc`, without duplicates, in order.

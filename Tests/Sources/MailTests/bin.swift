@@ -232,5 +232,59 @@ enum MailTestSuite {
         Test("session-requires-auth-plain") {
             try await SessionTests.authUnsupported()
         }
+        Test("session-batch-continues-after-refusal") {
+            try await SessionTests.batchContinuesAfterRefusal()
+        }
+        Test("session-batch-stops-when-connection-breaks") {
+            try await SessionTests.batchStopsWhenConnectionBreaks()
+        }
+        Test("smtp-client-groups-per-connection") {
+            try await SessionTests.clientGroupsPerConnection()
+        }
+        Test("list-identifiers") {
+            try ListTests.identifiers()
+        }
+        Test("list-unsubscribe-methods") {
+            try ListTests.unsubscribeMethods()
+        }
+        Test("list-headers-render-and-parse") {
+            try ListTests.renderAndParse()
+        }
+        Test("list-headers-parse-received") {
+            try ListTests.parseReceived()
+        }
+        Test("envelope-sender-not-rendered") {
+            try ListTests.envelopeSender()
+        }
+        Test("delivery-status-parses-bounce") {
+            try DeliveryStatusTests.parseBounce()
+        }
+        Test("delivery-status-codes") {
+            try DeliveryStatusTests.statusCodes()
+        }
+        Test("delivery-status-only-for-reports") {
+            try DeliveryStatusTests.notABounce()
+        }
+        Test("unsubscribe-candidates-and-methods") {
+            try await UnsubscribeTests.candidatesAndMethods()
+        }
+        Test("unsubscribe-records-each-attempt") {
+            try await UnsubscribeTests.unsubscribeRecordsEachAttempt()
+        }
+        Test("index-migrates-old-schema") {
+            try await UnsubscribeTests.migratesOldIndex()
+        }
+        Test("smtp-delivery-notifications-when-offered") {
+            try await SMTPExtensionTests.deliveryNotifications()
+        }
+        Test("smtp-envelope-id-is-message-id") {
+            try await SMTPExtensionTests.envelopeIDIsMessageID()
+        }
+        Test("smtp-pacing") {
+            try await SMTPExtensionTests.pacing()
+        }
+        Test("imap-delivery-reports-in-mailbox") {
+            try await SMTPExtensionTests.deliveryReportsInMailbox()
+        }
     }
 }

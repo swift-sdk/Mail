@@ -121,4 +121,115 @@ enum SessionTests {
             try Expect.equal(advertised, ["LOGIN"], "Advertised mechanisms")
         }
     }
+
+    static let data = Data("Subject: x\r\nMIME-Version: 1.0\r\n\r\nHi\r\n".utf8)
+
+    static func envelope(
+        _ sender: String,
+        _ recipients: [String]
+    ) throws -> SMTPEnvelope {
+        SMTPEnvelope(
+            data: data,
+            sender: try MailFixtures.address(sender),
+            recipients: try recipients.map(MailFixtures.address)
+        )
+    }
+
+    /// A refused message resets the session and the batch goes on.
+    static func batchContinuesAfterRefusal() async throws {
+        let transport = ScriptedTransport(
+            [MailFixtures.greeting] + MailFixtures.ehlo + [
+                "250 OK", "250 OK", "354 Go ahead", "250 OK queued as A1",
+                "250 OK", "550 5.1.1 No such user", "250 Flushed",
+                "250 OK", "250 OK", "354 Go ahead", "250 OK queued as A3",
+                "221 Bye",
+            ]
+        )
+        let outcomes = await SMTPSession(transport: transport, clientName: "client.example.com").submit([
+            try envelope("bounce+a@example.com", ["a@example.org"]),
+            try envelope("bounce+b@example.com", ["b@example.org"]),
+            try envelope("bounce+c@example.com", ["c@example.org"]),
+        ])
+
+        try Expect.equal(
+            await transport.commands(),
+            [
+                "EHLO client.example.com",
+                "MAIL FROM:<bounce+a@example.com>", "RCPT TO:<a@example.org>", "DATA",
+                "MAIL FROM:<bounce+b@example.com>", "RCPT TO:<b@example.org>", "RSET",
+                "MAIL FROM:<bounce+c@example.com>", "RCPT TO:<c@example.org>", "DATA",
+                "QUIT",
+            ],
+            "One login, RSET after the refusal, one QUIT"
+        )
+        try Expect.equal(outcomes.map(\.isDelivered), [true, false, true], "Delivered around the refusal")
+        try Expect.equal(outcomes[2].delivery?.reply.lines, ["OK queued as A3"], "Third queued")
+        guard case .refused(.allRecipientsRejected(let rejected)) = outcomes[1] else {
+            throw TestFlowAssertionFailure(label: "refused", message: "expected the second message refused")
+        }
+        try Expect.equal(rejected.first?.reply.code, 550, "Refusal code")
+        try Expect.false(outcomes[1].isSafeToRetry, "A 5xx refusal is final")
+    }
+
+    /// A connection lost after the data went out: that message is unknown, the rest unsent.
+    static func batchStopsWhenConnectionBreaks() async throws {
+        let transport = ScriptedTransport(
+            [MailFixtures.greeting] + MailFixtures.ehlo + [
+                "250 OK", "250 OK", "354 Go ahead", "250 OK",
+                "250 OK", "250 OK", "354 Go ahead",
+            ]
+        )
+        let outcomes = await SMTPSession(transport: transport).submit([
+            try envelope("bounce@example.com", ["a@example.org"]),
+            try envelope("bounce@example.com", ["b@example.org"]),
+            try envelope("bounce@example.com", ["c@example.org"]),
+        ])
+
+        try Expect.true(outcomes[0].isDelivered, "First delivered")
+        guard case .unknown = outcomes[1] else {
+            throw TestFlowAssertionFailure(label: "unknown", message: "expected the second message unknown")
+        }
+        guard case .notSent = outcomes[2] else {
+            throw TestFlowAssertionFailure(label: "not-sent", message: "expected the third message not sent")
+        }
+        try Expect.equal(outcomes.map(\.isSafeToRetry), [false, false, true], "Only the unsent one is safe to resend")
+    }
+
+    /// The client groups messages per connection and sends from each bounce address.
+    static func clientGroupsPerConnection() async throws {
+        let session = [MailFixtures.greeting] + MailFixtures.ehlo
+        let accepted = ["250 OK", "250 OK", "354 Go ahead", "250 OK"]
+        let transports = [
+            ScriptedTransport(session + accepted + accepted + ["221 Bye"]),
+            ScriptedTransport(session + accepted + ["221 Bye"]),
+        ]
+        let counter = Counter()
+        let client = SMTPClient(
+            configuration: SMTPConfiguration(host: "smtp.example.com"),
+            renderer: MailFixtures.renderer(),
+            connector: { _ in transports[counter.next() - 1] }
+        )
+
+        var messages: [MailMessage] = []
+        for name in ["a", "b", "c"] {
+            var message = try MailFixtures.message()
+            message.to = [try NamedAddress("\(name)@example.org")]
+            message.envelopeSender = try EmailAddress("bounce+\(name)@example.com")
+            messages.append(message)
+        }
+        let outcomes = await client.send(messages, messagesPerConnection: 2)
+
+        try Expect.equal(outcomes.map(\.isDelivered), [true, true, true], "All delivered")
+        try Expect.equal(
+            await transports[0].commands().filter { $0.hasPrefix("MAIL") },
+            ["MAIL FROM:<bounce+a@example.com>", "MAIL FROM:<bounce+b@example.com>"],
+            "First connection: two messages, bounce addresses"
+        )
+        try Expect.equal(
+            await transports[1].commands().filter { $0.hasPrefix("MAIL") },
+            ["MAIL FROM:<bounce+c@example.com>"],
+            "Second connection: the rest"
+        )
+        try Expect.true(await transports[1].closed, "Connection closed")
+    }
 }

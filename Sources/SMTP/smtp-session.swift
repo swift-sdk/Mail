@@ -9,7 +9,8 @@ public struct SMTPDelivery: Sendable, Equatable {
     public let reply: SMTPReply
 }
 
-/// One submission over an open transport: greeting, `EHLO`, `AUTH PLAIN`, envelope, `DATA`, `QUIT`.
+/// Submission over an open transport: greeting, `EHLO`, `AUTH PLAIN`, then one
+/// envelope and `DATA` per message, `QUIT`.
 public struct SMTPSession: Sendable {
     public let transport: any MailTransport
     public let clientName: String
@@ -26,24 +27,120 @@ public struct SMTPSession: Sendable {
         self.startTLS = startTLS
     }
 
+    /// One message. `notifications` asks for bounce reports (RFC 3461) when
+    /// the server offers `DSN`, with `envelopeID` echoed back in them.
     public func submit(
         _ message: Data,
         from sender: EmailAddress,
         to recipients: [EmailAddress],
-        credentials: MailCredentials? = nil
+        credentials: MailCredentials? = nil,
+        envelopeID: String? = nil,
+        notifications: SMTPDeliveryNotifications? = nil
     ) async throws -> SMTPDelivery {
         guard !recipients.isEmpty else {
             throw SMTPError.noRecipients
         }
 
-        try await open(credentials: credentials)
+        let hello = try await open(credentials: credentials)
+        let envelope = SMTPEnvelope(
+            data: message,
+            sender: sender,
+            recipients: recipients,
+            envelopeID: envelopeID,
+            notifications: notifications
+        )
 
-        try await command("MAIL FROM:<\(sender.raw)>", expecting: 250)
+        let delivery: SMTPDelivery
+        do {
+            delivery = try await transaction(envelope, offersDSN: Self.extensions(hello).contains("DSN"))
+        } catch SMTPError.allRecipientsRejected(let rejected) {
+            _ = try? await command("QUIT", expecting: 221)
+            throw SMTPError.allRecipientsRejected(rejected)
+        } catch let interrupted as InterruptedAfterData {
+            throw interrupted.underlying
+        }
+
+        _ = try? await command("QUIT", expecting: 221)
+        return delivery
+    }
+
+    /// Submits each envelope in turn over this one connection: one login, then
+    /// a transaction per message, `RSET` after a refused one, one `QUIT`.
+    /// With a `pacer`, each transaction waits for its slot first.
+    ///
+    /// Never throws: a refusal is that message's outcome and the batch goes
+    /// on; a broken connection ends it, and the messages not yet handed over
+    /// are `notSent` so they can be retried without sending anything twice.
+    public func submit(
+        _ envelopes: [SMTPEnvelope],
+        credentials: MailCredentials? = nil,
+        pacer: SMTPPacer? = nil
+    ) async -> [SMTPSubmission] {
+        let offersDSN: Bool
+        do {
+            offersDSN = Self.extensions(try await open(credentials: credentials)).contains("DSN")
+        } catch {
+            return envelopes.map { _ in .notSent(error) }
+        }
+
+        var outcomes: [SMTPSubmission] = []
+        outcomes.reserveCapacity(envelopes.count)
+        for envelope in envelopes {
+            guard !envelope.recipients.isEmpty else {
+                outcomes.append(.refused(.noRecipients))
+                continue
+            }
+            await pacer?.wait()
+            do {
+                outcomes.append(.delivered(try await transaction(envelope, offersDSN: offersDSN)))
+                continue
+            } catch let error as SMTPError where error.leavesSessionUsable {
+                outcomes.append(.refused(error))
+            } catch let interrupted as InterruptedAfterData {
+                outcomes.append(.unknown(interrupted.underlying))
+                return Self.finish(outcomes, count: envelopes.count, error: interrupted.underlying)
+            } catch {
+                outcomes.append(.notSent(error))
+                return Self.finish(outcomes, count: envelopes.count, error: error)
+            }
+
+            // RFC 5321 §4.1.1.5: abandon the refused transaction before the next.
+            do {
+                try await command("RSET", expecting: 250)
+            } catch {
+                return Self.finish(outcomes, count: envelopes.count, error: error)
+            }
+        }
+
+        _ = try? await command("QUIT", expecting: 221)
+        return outcomes
+    }
+
+    /// Fills the rest of a broken batch with `notSent`.
+    private static func finish(
+        _ outcomes: [SMTPSubmission],
+        count: Int,
+        error: any Error
+    ) -> [SMTPSubmission] {
+        outcomes + Array(repeating: .notSent(error), count: count - outcomes.count)
+    }
+
+    /// `MAIL FROM`, `RCPT TO` per recipient, `DATA`, on an open session; with
+    /// DSN parameters when asked for and offered. A failure after the data
+    /// went out is `InterruptedAfterData`: the server may have accepted it.
+    private func transaction(
+        _ envelope: SMTPEnvelope,
+        offersDSN: Bool
+    ) async throws -> SMTPDelivery {
+        let notifications = offersDSN ? envelope.notifications : nil
+        let mailParameters = notifications?.mailParameters(envelopeID: envelope.envelopeID) ?? ""
+        try await command("MAIL FROM:<\(envelope.sender.raw)>\(mailParameters)", expecting: 250, label: "MAIL FROM")
 
         var accepted: [EmailAddress] = []
         var rejected: [SMTPRecipientRejection] = []
-        for recipient in recipients {
-            try await transport.writeLine("RCPT TO:<\(recipient.raw)>")
+        for recipient in envelope.recipients {
+            let parameters = notifications?.recipientParameters(recipient) ?? ""
+            try await transport.writeLine("RCPT TO:<\(recipient.raw)>\(parameters)")
             let reply = try await SMTPReply.read(from: transport)
             if reply.code == 250 || reply.code == 251 {
                 accepted.append(recipient)
@@ -52,16 +149,18 @@ public struct SMTPSession: Sendable {
             }
         }
         guard !accepted.isEmpty else {
-            _ = try? await command("QUIT", expecting: 221)
             throw SMTPError.allRecipientsRejected(rejected)
         }
 
         try await command("DATA", expecting: 354)
-        try await transport.write(Self.dotStuffed(message) + Data(".\r\n".utf8))
-        let delivered = try await SMTPReply.read(from: transport)
+        try await transport.write(Self.dotStuffed(envelope.data) + Data(".\r\n".utf8))
+        let delivered: SMTPReply
+        do {
+            delivered = try await SMTPReply.read(from: transport)
+        } catch {
+            throw InterruptedAfterData(underlying: error)
+        }
         try expect(delivered, 250, after: "message data")
-
-        _ = try? await command("QUIT", expecting: 221)
         return SMTPDelivery(accepted: accepted, rejected: rejected, reply: delivered)
     }
 
@@ -159,6 +258,27 @@ public struct SMTPSession: Sendable {
     ) throws {
         guard reply.code == code else {
             throw SMTPError.unexpectedReply(command: command, reply: reply)
+        }
+    }
+}
+
+/// The connection failed after the message data was written, before the
+/// server's reply: the message may have been accepted.
+private struct InterruptedAfterData: Error {
+    let underlying: any Error
+}
+
+private extension SMTPError {
+    /// A refusal the server answered cleanly, after which `RSET` continues the
+    /// session; `421` means the server is closing it.
+    var leavesSessionUsable: Bool {
+        switch self {
+        case .unexpectedReply(_, let reply):
+            return reply.code != 421
+        case .allRecipientsRejected, .noRecipients:
+            return true
+        case .malformedReply, .authenticationUnsupported:
+            return false
         }
     }
 }

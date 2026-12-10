@@ -21,6 +21,16 @@ public struct ReceivedMessage: Sendable, Equatable {
         root.headers
     }
 
+    /// `List-Id` and the unsubscribe methods, when the message came from a list.
+    public var list: MailList? {
+        MailList.parse(headers)
+    }
+
+    /// The delivery status report, when this message is a standard bounce (RFC 3464).
+    public var deliveryStatus: DeliveryStatusReport? {
+        DeliveryStatusReport(root)
+    }
+
     public init(
         parsing data: Data
     ) {

@@ -4,16 +4,17 @@ import Testing
 
 enum ParseTests {
     static func headers() throws {
-        let raw = Data((
-            "Subject: =?UTF-8?Q?Caf=C3=A9_om?=\r\n" +
-            " =?UTF-8?B?dGllbg==?= uur\r\n" +
-            "From: \"Vries, Jan de\" <jan@example.org>\r\n" +
-            "To: =?UTF-8?B?Wm/Dqw==?= <zoe@example.org>, team: a@example.org, b@example.org;, bare@example.net\r\n" +
-            "Date: Tue, 17 Nov 2026 09:30:00 +0100 (CET)\r\n" +
-            "Message-ID: <abc@example.org>\r\n" +
-            "\r\n" +
-            "Body\r\n"
-        ).utf8)
+        let rawLines: [String] = [
+            "Subject: =?UTF-8?Q?Caf=C3=A9_om?=\r\n",
+            " =?UTF-8?B?dGllbg==?= uur\r\n",
+            "From: \"Vries, Jan de\" <jan@example.org>\r\n",
+            "To: =?UTF-8?B?Wm/Dqw==?= <zoe@example.org>, team: a@example.org, b@example.org;, bare@example.net\r\n",
+            "Date: Tue, 17 Nov 2026 09:30:00 +0100 (CET)\r\n",
+            "Message-ID: <abc@example.org>\r\n",
+            "\r\n",
+            "Body\r\n",
+        ]
+        let raw = Data(rawLines.joined().utf8)
         let message = ReceivedMessage(parsing: raw)
 
         try Expect.equal(message.subject, "Café omtien uur", "Folded encoded words joined")
@@ -59,12 +60,13 @@ enum ParseTests {
     }
 
     static func charset() throws {
-        let raw = Data((
-            "Content-Type: text/plain; charset=iso-8859-1\r\n" +
-            "Content-Transfer-Encoding: quoted-printable\r\n" +
-            "\r\n" +
-            "Caf=E9 op de ho=\r\nek"
-        ).utf8)
+        let rawLines: [String] = [
+            "Content-Type: text/plain; charset=iso-8859-1\r\n",
+            "Content-Transfer-Encoding: quoted-printable\r\n",
+            "\r\n",
+            "Caf=E9 op de ho=\r\nek",
+        ]
+        let raw = Data(rawLines.joined().utf8)
         try Expect.equal(ReceivedMessage(parsing: raw).text, "Café op de hoek", "Latin-1 and soft breaks")
     }
 

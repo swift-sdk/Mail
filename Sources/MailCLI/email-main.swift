@@ -23,6 +23,8 @@ enum EmailCommand: ArgumentCommand {
         PlansCommand.self,
         ApplyCommand.self,
         UndoCommand.self,
+        UnsubscribeCommand.self,
+        BouncesCommand.self,
         BenchCommand.self,
         ReadCommand.self,
         DraftCommand.self,

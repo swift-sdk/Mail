@@ -66,7 +66,7 @@ public struct MailRenderer: Sendable {
             MailHeaderField("Message-ID", "<\(messageID)>"),
             MailHeaderField("MIME-Version", "1.0"),
         ]
-        return headers + message.headers
+        return headers + (message.list?.headerFields ?? []) + message.headers
     }
 
     /// `mixed[related[body, inline…], attachment…]`, dropping each layer that would be empty.

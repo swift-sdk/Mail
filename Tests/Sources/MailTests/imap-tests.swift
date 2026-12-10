@@ -217,10 +217,11 @@ enum IMAPWriteTests {
     }
 
     static func readableText() throws {
-        let raw = Data((
-            "Content-Type: text/html; charset=utf-8\r\n\r\n" +
-            "<html><head><style>p{}</style></head><body><p>Hallo&nbsp;Jan,</p><ul><li>één</li><li>twee</li></ul><script>x()</script>Groet</body></html>"
-        ).utf8)
+        let rawLines: [String] = [
+            "Content-Type: text/html; charset=utf-8\r\n\r\n",
+            "<html><head><style>p{}</style></head><body><p>Hallo&nbsp;Jan,</p><ul><li>één</li><li>twee</li></ul><script>x()</script>Groet</body></html>",
+        ]
+        let raw = Data(rawLines.joined().utf8)
         try Expect.equal(
             ReceivedMessage(parsing: raw).readableText,
             "Hallo Jan,\n• één\n• twee\nGroet",
