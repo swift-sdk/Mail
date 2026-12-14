@@ -27,6 +27,8 @@ public struct IMAPBodyPart: Sendable, Equatable {
     public let subtype: String
     /// Content-Type parameters, lowercased keys (`charset`, `name`).
     public let parameters: [String: String]
+    /// The `Content-ID`, with its angle brackets as sent.
+    public let id: String?
     public let encoding: String?
     /// Encoded size in bytes.
     public let size: Int?
@@ -41,10 +43,17 @@ public struct IMAPBodyPart: Sendable, Equatable {
         (disposition?.parameters["filename"] ?? parameters["name"]).map(MIMEEncoding.decodeEncodedWords)
     }
 
+    /// Referenced from an HTML body by its `Content-ID` and not marked
+    /// `attachment`, such as a signature logo.
+    public var isInline: Bool {
+        id != nil && disposition?.kind != "attachment"
+    }
+
     /// Marked as an attachment, or carrying a filename (Apple Mail sends attached
-    /// files as `inline` with a filename).
+    /// files as `inline` with a filename), and not an inline body resource.
+    /// Matches the files `ReceivedMessage` keeps as non-inline attachments.
     public var isAttachment: Bool {
-        disposition?.kind == "attachment" || filename != nil
+        (disposition?.kind == "attachment" || filename != nil) && !isInline
     }
 }
 
@@ -65,6 +74,17 @@ public indirect enum IMAPBodyStructure: Sendable, Equatable {
 
     public var attachments: [IMAPBodyPart] {
         parts.filter(\.isAttachment)
+    }
+
+    /// Whether any attachment's filename contains `name`, ignoring case; any
+    /// attachment at all when `name` is nil or empty.
+    public func hasAttachment(
+        named name: String? = nil
+    ) -> Bool {
+        guard let name, !name.isEmpty else {
+            return !attachments.isEmpty
+        }
+        return attachments.contains { $0.filename?.localizedCaseInsensitiveContains(name) == true }
     }
 
     public init(
@@ -102,6 +122,7 @@ public indirect enum IMAPBodyStructure: Sendable, Equatable {
                 type: type,
                 subtype: subtype,
                 parameters: Self.parameters(items[2]),
+                id: items[3].text,
                 encoding: items[5].text?.lowercased(),
                 size: items[6].number,
                 disposition: disposition

@@ -104,6 +104,33 @@ enum IndexTests {
         try Expect.equal(strangersWithFiles.mailboxes.first?.uids, [IMAPUID(4)], "Unknown sender with a pdf")
         try Expect.equal(try await index.totals().unread, 1, "Only the invoice is unread")
 
+        let uids = [2, 3, 4, 9].map { IMAPUID(UInt32($0)) }
+        try Expect.equal(
+            try await index.attachmentCandidates(mailbox: "INBOX", uidValidity: 5, uids: uids),
+            [IMAPUID(4), IMAPUID(9)],
+            "Indexed messages without attachments ruled out; unindexed UIDs kept"
+        )
+        try Expect.equal(
+            try await index.attachmentCandidates(mailbox: "INBOX", uidValidity: 5, uids: uids, named: "FACTUUR"),
+            [IMAPUID(4), IMAPUID(9)],
+            "Name match ignores case"
+        )
+        try Expect.equal(
+            try await index.attachmentCandidates(mailbox: "INBOX", uidValidity: 5, uids: uids, named: "offerte_%"),
+            [IMAPUID(9)],
+            "No name match; wildcards taken literally"
+        )
+        try Expect.equal(
+            try await index.attachmentCandidates(mailbox: "INBOX", uidValidity: 99, uids: uids),
+            uids,
+            "Changed UIDVALIDITY: the index rules nothing out"
+        )
+        try Expect.equal(
+            try await index.attachmentCandidates(mailbox: "Archive", uidValidity: 5, uids: uids),
+            uids,
+            "Unindexed mailbox: the index rules nothing out"
+        )
+
         try Expect.true(
             await transport.commands().contains("A13 UID SEARCH UID 4:*"),
             "Incremental search from the stored UIDNEXT"

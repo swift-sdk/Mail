@@ -219,6 +219,43 @@ extension MailIndex {
         }
     }
 
+    /// Of `uids` in `mailbox`, those the index cannot rule out as carrying an
+    /// attachment (one whose name contains `name`, case-insensitively, when
+    /// given): indexed messages with a match, plus every UID the index has not
+    /// seen. All of `uids` when the mailbox was never indexed or its
+    /// `UIDVALIDITY` changed since. The index only narrows; confirm the rest
+    /// against the server's `BODYSTRUCTURE`.
+    public func attachmentCandidates(
+        mailbox: String,
+        uidValidity: Int?,
+        uids: [IMAPUID],
+        named name: String? = nil
+    ) throws -> [IMAPUID] {
+        guard let state = try self.mailbox(mailbox), let uidValidity, state.uidValidity == uidValidity else {
+            return uids
+        }
+        var condition = "m.attachment_count > 0"
+        var bindings: [SQLiteValue] = []
+        if let name, !name.isEmpty {
+            let escaped = name
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_")
+            condition += " AND m.attachment_names LIKE ? ESCAPE '\\'"
+            bindings.append(.text("%" + escaped + "%"))
+        }
+        var matches: [Int: Bool] = [:]
+        for row in try database.query(
+            "SELECT m.uid, (\(condition)) FROM messages m WHERE m.mailbox = ?",
+            bindings + [.text(mailbox)]
+        ) {
+            if let uid = row[0].int {
+                matches[uid] = (row[1].int ?? 0) != 0
+            }
+        }
+        return uids.filter { matches[Int($0.rawValue)] ?? true }
+    }
+
     /// The messages matching `filter`, grouped by mailbox.
     public func select(
         _ filter: MailIndexFilter

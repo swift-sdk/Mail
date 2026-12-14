@@ -3,6 +3,7 @@ import Foundation
 import IMAP
 import Mail
 import MailFrame
+import MailIndex
 
 enum ProbeCommand: BoundArgumentCommand {
     typealias Options = ProbeOptions
@@ -130,7 +131,7 @@ enum SearchCommand: BoundArgumentCommand {
 
     static func components() throws -> [CommandComponentLowerable] {
         [
-            about("Search a mailbox on the server; newest first. Never marks messages read."),
+            about("Search a mailbox on the server; newest first. --attachments/--attachment-name keep messages with attachments, --save writes the listed messages' attachments. Never marks messages read."),
             try params(Options.self),
         ]
     }
@@ -144,17 +145,76 @@ enum SearchCommand: BoundArgumentCommand {
         if query.usesGmailExtensions {
             try access.checkCrossLabelSearch()
         }
+        let attachmentName = options.attachmentName.flatMap { $0.isEmpty ? nil : $0 }
+        let filtersAttachments = options.attachments || attachmentName != nil
         if !options.targets.isEmpty {
+            guard !filtersAttachments, options.save == nil else {
+                throw EmailCLIError.missing("--attachments, --attachment-name and --save work on one mailbox: use --account and --mailbox instead of --in.")
+            }
             try await searchAcross(options, query: query, accounts: accounts, access: access)
             return
         }
         let account = try EmailCLI.account(options.account, in: accounts, access: access)
         try access.check(mailbox: options.mailbox)
+        let limit = max(options.limit, 1)
 
-        let (total, summaries) = try await EmailCLI.imap(account, in: accounts).session { session in
-            try await session.select(options.mailbox)
+        var index: MailIndex?
+        if filtersAttachments {
+            let url = EmailCLI.indexURL(options.index, account: account)
+            if MailIndex.exists(at: url) {
+                index = try MailIndex(url: url)
+            } else {
+                EmailCLI.note("No index for \(account.identifier); checking each message on the server. `email index -a \(account.identifier) -m \(options.mailbox)` makes this faster.")
+            }
+        }
+
+        let (total, summaries, scan, saved) = try await EmailCLI.imap(account, in: accounts).session { session in
+            let selection = try await session.select(options.mailbox)
             let uids = try await session.search(query)
-            return (uids.count, try await session.summaries(Array(uids.suffix(max(options.limit, 1)))))
+            var summaries: [IMAPMessageSummary]
+            var scan: (checked: Int, candidates: Int)?
+            if filtersAttachments {
+                let candidates = try await index?.attachmentCandidates(
+                    mailbox: options.mailbox,
+                    uidValidity: selection.uidValidity,
+                    uids: uids,
+                    named: attachmentName
+                ) ?? uids
+                // Newest first, confirmed by BODYSTRUCTURE until the limit is reached.
+                var kept: [IMAPMessageSummary] = []
+                var checked = 0
+                var newest = candidates[...]
+                while kept.count < limit, !newest.isEmpty {
+                    let batch = Array(newest.suffix(50))
+                    newest = newest.dropLast(batch.count)
+                    checked += batch.count
+                    let fetched = try await session.summaries(batch, structure: true)
+                    kept += fetched.reversed().filter { $0.structure?.hasAttachment(named: attachmentName) == true }
+                }
+                summaries = Array(kept.prefix(limit).reversed())
+                scan = (checked, candidates.count)
+            } else {
+                summaries = try await session.summaries(Array(uids.suffix(limit)))
+            }
+
+            var saved: [(IMAPUID, [URL])] = []
+            if let save = options.save {
+                let directory = EmailCLI.directory(save)
+                let raws = try await session.raws(summaries.map(\.uid))
+                for summary in summaries.reversed() {
+                    guard let source = raws[summary.uid] else {
+                        continue
+                    }
+                    let files = try EmailCLI.saveAttachments(
+                        of: ReceivedMessage(parsing: source),
+                        in: directory,
+                        inline: options.inline,
+                        named: attachmentName
+                    )
+                    saved.append((summary.uid, files))
+                }
+            }
+            return (uids.count, summaries, scan, saved)
         }
 
         for summary in summaries.reversed() {
@@ -166,8 +226,24 @@ enum SearchCommand: BoundArgumentCommand {
                 let labels = gmail.labels.isEmpty ? "" : "  labels: \(gmail.labels.joined(separator: ", "))"
                 print("            thread \(gmail.threadID ?? "?")\(labels)")
             }
+            if let structure = summary.structure, filtersAttachments {
+                let names = structure.attachments.map { $0.filename ?? $0.mediaType }
+                print("            attachments: \(names.joined(separator: ", "))")
+            }
         }
-        FileHandle.standardError.write(Data("\(summaries.count) of \(total) in \(options.mailbox)\n".utf8))
+        if let scan {
+            EmailCLI.note("\(summaries.count) with attachments in \(options.mailbox); checked \(scan.checked) of \(scan.candidates) candidates among \(total) matches")
+        } else {
+            EmailCLI.note("\(summaries.count) of \(total) in \(options.mailbox)")
+        }
+        for (uid, files) in saved {
+            if files.isEmpty {
+                EmailCLI.note("\(uid.rawValue): no attachments to save")
+            }
+            for file in files {
+                EmailCLI.note("\(uid.rawValue): saved \(file.path)")
+            }
+        }
     }
 
     /// `--in` selectors: every mailbox they pick, across accounts, newest first.
@@ -239,6 +315,21 @@ struct SearchOptions: Sendable, ArgumentGroup {
 
     @Opt("thread", help: "Every message of a Gmail conversation, by thread ID (Gmail only).")
     var thread: String?
+
+    @Flag("attachments", help: "Only messages with attachments (not inline body images); narrowed by the account's index when there is one, confirmed on the server.")
+    var attachments: Bool
+
+    @Opt("attachment-name", help: "Only messages with an attachment whose filename contains this, ignoring case; implies --attachments.")
+    var attachmentName: String?
+
+    @Opt("save", help: "Save the attachments of the listed messages into this directory (with --attachment-name only the matching files); existing files are kept, nothing is marked read.")
+    var save: String?
+
+    @Flag("inline", help: "With --save, also save inline body parts such as signature images.")
+    var inline: Bool
+
+    @Opt("index", help: "Index file for --attachments; ~/.local/share/mail/index/<account>.sqlite when absent.")
+    var index: String?
 
     @Opt("limit", short: "n", default: 20, help: "Most recent matches to show.")
     var limit: Int
@@ -312,20 +403,19 @@ enum ReadCommand: BoundArgumentCommand {
         print("Date:    \(EmailCLI.shortDate(message.date))")
         print("Subject: \(message.subject ?? "")")
         for attachment in message.attachments {
-            print("Attach:  \(attachment.filename) (\(attachment.contentType), \(attachment.data.count) bytes)")
+            let label = attachment.isInline ? "Inline:  " : "Attach:  "
+            print(label + "\(attachment.filename) (\(attachment.contentType), \(attachment.data.count) bytes)")
         }
         print("")
         print(message.readableText ?? "")
 
         if let save = options.save {
-            let directory = URL(fileURLWithPath: (save as NSString).expandingTildeInPath, isDirectory: true)
-            guard !message.attachments.isEmpty else {
-                FileHandle.standardError.write(Data("No attachments to save.\n".utf8))
-                return
+            let files = try EmailCLI.saveAttachments(of: message, in: EmailCLI.directory(save), inline: options.inline)
+            if files.isEmpty {
+                EmailCLI.note("No attachments to save.")
             }
-            for (index, attachment) in message.attachments.enumerated() {
-                let url = try attachment.save(in: directory, index: index)
-                FileHandle.standardError.write(Data("Saved \(url.path)\n".utf8))
+            for file in files {
+                EmailCLI.note("Saved \(file.path)")
             }
         }
     }
@@ -341,8 +431,11 @@ struct ReadOptions: Sendable, ArgumentGroup {
     @Opt("mailbox", short: "m", default: "INBOX", help: "Mailbox holding the message.")
     var mailbox: String
 
-    @Opt("save", help: "Save its attachments into this directory; existing files are kept.")
+    @Opt("save", help: "Save its attachments into this directory; existing files are kept. Inline body parts (signature images) only with --inline.")
     var save: String?
+
+    @Flag("inline", help: "With --save, also save inline body parts such as signature images.")
+    var inline: Bool
 
     @Flag("raw", help: "Print the message source as received.")
     var raw: Bool
@@ -354,4 +447,41 @@ struct ReadOptions: Sendable, ArgumentGroup {
     var access: String?
 
     init() {}
+}
+
+extension EmailCLI {
+    /// A line on standard error, beside the listing on standard output.
+    static func note(
+        _ line: String
+    ) {
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+    }
+
+    static func directory(
+        _ path: String
+    ) -> URL {
+        URL(fileURLWithPath: expandingTilde(path), isDirectory: true)
+    }
+
+    /// Writes `message`'s attachments into `directory`, never overwriting:
+    /// inline body parts only when `inline`, and only files whose name
+    /// contains `name` (ignoring case) when given.
+    static func saveAttachments(
+        of message: ReceivedMessage,
+        in directory: URL,
+        inline: Bool,
+        named name: String? = nil
+    ) throws -> [URL] {
+        var saved: [URL] = []
+        for (index, attachment) in message.attachments.enumerated() {
+            guard inline || !attachment.isInline else {
+                continue
+            }
+            if let name, !name.isEmpty, !attachment.filename.localizedCaseInsensitiveContains(name) {
+                continue
+            }
+            saved.append(try attachment.save(in: directory, index: index))
+        }
+        return saved
+    }
 }

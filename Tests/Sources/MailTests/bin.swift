@@ -79,6 +79,15 @@ enum MailTestSuite {
         Test("attachments-save-safely") {
             try ParseTests.savesAttachments()
         }
+        Test("attachments-skip-apple-mail-html-fragments") {
+            try AttachmentTests.appleMailFragments()
+        }
+        Test("attachments-inline-and-named-parts") {
+            try AttachmentTests.inlineAndNamedParts()
+        }
+        Test("attachments-bodystructure-skips-inline") {
+            try AttachmentTests.bodyStructure()
+        }
         Test("imap-values-and-literals") {
             try await IMAPTests.values()
         }

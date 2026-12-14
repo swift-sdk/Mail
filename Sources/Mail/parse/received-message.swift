@@ -47,23 +47,18 @@ public struct ReceivedMessage: Sendable, Equatable {
         self.inReplyTo = headers["In-Reply-To"].flatMap { Self.messageIDs($0).first }
         self.references = headers["References"].map(Self.messageIDs) ?? []
 
-        var text: String?
-        var html: String?
+        var texts: [String] = []
+        var htmls: [String] = []
         var attachments: [MailAttachment] = []
         for leaf in root.leaves {
-            let isAttachment = leaf.disposition?.value == "attachment"
-                || (leaf.filename != nil && leaf.contentType.type != "text")
-                || (leaf.contentType.type != "text" && leaf.contentType.type != "multipart")
-            if !isAttachment && leaf.contentType.value == "text/plain" && text == nil {
-                text = leaf.text
-            } else if !isAttachment && leaf.contentType.value == "text/html" && html == nil {
-                html = leaf.text
-            } else {
-                attachments.append(Self.attachment(leaf))
+            switch Self.role(leaf) {
+            case .text: texts.append(leaf.text)
+            case .html: htmls.append(leaf.text)
+            case .file: attachments.append(Self.attachment(leaf))
             }
         }
-        self.text = text
-        self.html = html
+        self.text = texts.isEmpty ? nil : texts.joined(separator: "\n")
+        self.html = htmls.isEmpty ? nil : htmls.joined(separator: "\n")
         self.attachments = attachments
     }
 
@@ -80,6 +75,33 @@ public struct ReceivedMessage: Sendable, Equatable {
             .filter { !$0.isEmpty }
     }
 
+    enum LeafRole: Equatable {
+        case text
+        case html
+        case file
+    }
+
+    /// A leaf is body text when it is `text/plain` or `text/html` without a
+    /// filename and not marked `attachment`. Apple Mail splits an HTML body
+    /// around attached files into several such fragments; they join into one
+    /// body instead of becoming `part.html` attachments. Everything else (named
+    /// or `attachment` parts, unnamed calendars, forwarded messages, images)
+    /// is a file.
+    static func role(
+        _ leaf: ParsedPart
+    ) -> LeafRole {
+        guard leaf.disposition?.value != "attachment", leaf.filename == nil else {
+            return .file
+        }
+        switch leaf.contentType.value {
+        case "text/plain": return .text
+        case "text/html": return .html
+        default: return .file
+        }
+    }
+
+    /// A file part; `inline` when it carries a `Content-ID` for an HTML body to
+    /// reference (`cid:`) and is not marked `attachment`, such as a signature logo.
     private static func attachment(
         _ part: ParsedPart
     ) -> MailAttachment {
