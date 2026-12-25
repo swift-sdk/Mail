@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 import MailConnection
-import Testing
+import TestFlows
 
 enum IMAPTests {
     static func values() async throws {
@@ -14,7 +14,7 @@ enum IMAPTests {
         await transport.feed(Data(" X NIL \"a \\\"q\\\"\")\r\n".utf8))
 
         guard case .data(let values) = try await IMAPResponse.read(from: transport) else {
-            throw TestFlowAssertionFailure(label: "response", message: "expected untagged data")
+            throw TestAssertionFailure(label: "response", message: "expected untagged data")
         }
         try Expect.equal(values.count, 3, "Number, atom, list")
         let items = try Expect.notNil(values[2].list, "Fetch list")
@@ -182,7 +182,7 @@ enum IMAPTests {
         try await session.start()
         do {
             _ = try await session.select("Nope")
-            throw TestFlowAssertionFailure(label: "select", message: "should fail")
+            throw TestAssertionFailure(label: "select", message: "should fail")
         } catch IMAPError.commandFailed(let command, let status) {
             try Expect.equal(command, "EXAMINE", "Command")
             try Expect.equal(status.code, "NONEXISTENT", "Response code")
@@ -245,7 +245,7 @@ enum GmailTests {
         try await session.start()
         do {
             _ = try await session.search(.gmail("is:starred"))
-            throw TestFlowAssertionFailure(label: "gmail", message: "a non-Gmail server must not receive X-GM-RAW")
+            throw TestAssertionFailure(label: "gmail", message: "a non-Gmail server must not receive X-GM-RAW")
         } catch IMAPError.unsupported(let capability) {
             try Expect.equal(capability, "X-GM-EXT-1", "Names the capability")
         }

@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 import MailFrame
-import Testing
+import TestFlows
 
 enum SelectorTests {
     static func parsing() throws {

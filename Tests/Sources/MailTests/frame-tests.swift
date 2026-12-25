@@ -3,7 +3,7 @@ import IMAP
 import Mail
 import MailFrame
 import Milieu
-import Testing
+import TestFlows
 
 enum FrameTests {
     /// What the example's `.{ .env = … }` settings read.
@@ -136,7 +136,7 @@ enum FrameTests {
                     .identities = [.{ .address = "a@example.org" }],
                 };
                 """)
-            throw TestFlowAssertionFailure(label: "no-password", message: "a server without any password should be refused")
+            throw TestAssertionFailure(label: "no-password", message: "a server without any password should be refused")
         } catch let failure as MailAccounts.Failure {
             try Expect.contains(failure.localizedDescription, "a.provider.smtp.password", "Names the server")
         }

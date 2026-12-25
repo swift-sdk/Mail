@@ -1,6 +1,6 @@
 import Foundation
 import Mail
-import Testing
+import TestFlows
 
 enum ListTests {
     static func identifiers() throws {

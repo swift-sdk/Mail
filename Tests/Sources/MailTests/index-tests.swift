@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 @_spi(Testing) import MailIndex
-import Testing
+import TestFlows
 
 enum IndexTests {
     static let fields = "BODY[HEADER.FIELDS (LIST-ID LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST PRECEDENCE AUTO-SUBMITTED AUTHENTICATION-RESULTS RETURN-PATH)]"

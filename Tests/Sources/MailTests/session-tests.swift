@@ -2,7 +2,7 @@ import Foundation
 import Mail
 import MailConnection
 import SMTP
-import Testing
+import TestFlows
 
 enum SessionTests {
     static func multiLineReply() async throws {
@@ -98,7 +98,7 @@ enum SessionTests {
                 from: try MailFixtures.address("levi@example.com"),
                 to: [try MailFixtures.address("nobody@example.org")]
             )
-            throw TestFlowAssertionFailure(label: "all-rejected", message: "submission should fail")
+            throw TestAssertionFailure(label: "all-rejected", message: "submission should fail")
         } catch SMTPError.allRecipientsRejected(let rejected) {
             try Expect.equal(rejected.count, 1, "One rejection")
         }
@@ -116,7 +116,7 @@ enum SessionTests {
                 to: [try MailFixtures.address("jan@example.org")],
                 credentials: MailCredentials(username: "levi", password: "secret")
             )
-            throw TestFlowAssertionFailure(label: "auth", message: "submission should fail")
+            throw TestAssertionFailure(label: "auth", message: "submission should fail")
         } catch SMTPError.authenticationUnsupported(let advertised) {
             try Expect.equal(advertised, ["LOGIN"], "Advertised mechanisms")
         }
@@ -165,7 +165,7 @@ enum SessionTests {
         try Expect.equal(outcomes.map(\.isDelivered), [true, false, true], "Delivered around the refusal")
         try Expect.equal(outcomes[2].delivery?.reply.lines, ["OK queued as A3"], "Third queued")
         guard case .refused(.allRecipientsRejected(let rejected)) = outcomes[1] else {
-            throw TestFlowAssertionFailure(label: "refused", message: "expected the second message refused")
+            throw TestAssertionFailure(label: "refused", message: "expected the second message refused")
         }
         try Expect.equal(rejected.first?.reply.code, 550, "Refusal code")
         try Expect.false(outcomes[1].isSafeToRetry, "A 5xx refusal is final")
@@ -187,10 +187,10 @@ enum SessionTests {
 
         try Expect.true(outcomes[0].isDelivered, "First delivered")
         guard case .unknown = outcomes[1] else {
-            throw TestFlowAssertionFailure(label: "unknown", message: "expected the second message unknown")
+            throw TestAssertionFailure(label: "unknown", message: "expected the second message unknown")
         }
         guard case .notSent = outcomes[2] else {
-            throw TestFlowAssertionFailure(label: "not-sent", message: "expected the third message not sent")
+            throw TestAssertionFailure(label: "not-sent", message: "expected the third message not sent")
         }
         try Expect.equal(outcomes.map(\.isSafeToRetry), [false, false, true], "Only the unsent one is safe to resend")
     }

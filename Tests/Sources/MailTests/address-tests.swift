@@ -1,5 +1,5 @@
 import Mail
-import Testing
+import TestFlows
 
 enum AddressTests {
     static func valid() throws {

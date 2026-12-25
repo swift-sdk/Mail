@@ -24,7 +24,7 @@ let package = Package(
         .package(url: "https://github.com/lco-langs/Frame.git", branch: "master"),
         .package(url: "https://github.com/swift-lco/IO.git", branch: "master"),
         .package(url: "https://github.com/swift-lco/Primitives.git", branch: "master"),
-        .package(url: "https://github.com/swift-tooling/Testing.git", branch: "master"),
+        .package(url: "https://github.com/swift-tooling/TestFlows.git", branch: "master"),
         .package(url: "https://github.com/swift-dsl/SQLite.git", branch: "master"),
         .package(path: ".."),
     ],
@@ -45,7 +45,7 @@ let package = Package(
                 .product(name: "Writers", package: "Writers"),
                 .product(name: "IO", package: "IO"),
                 .product(name: "Primitives", package: "Primitives"),
-                .product(name: "Testing", package: "Testing"),
+                .product(name: "TestFlows", package: "TestFlows"),
                 .product(name: "SQLite", package: "SQLite"),
             ]
         ),
@@ -57,7 +57,7 @@ let package = Package(
                 .product(name: "MailConnection", package: "Mail"),
                 .product(name: "SMTP", package: "Mail"),
                 .product(name: "IMAP", package: "Mail"),
-                .product(name: "Testing", package: "Testing"),
+                .product(name: "TestFlows", package: "TestFlows"),
             ]
         ),
     ]

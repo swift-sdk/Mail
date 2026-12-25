@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 import MailIndex
-import Testing
+import TestFlows
 
 enum PlanTests {
     /// Summary responses with only a UID and a Message-ID, as the executor checks them.

@@ -1,7 +1,7 @@
 import Foundation
 import Mail
 import MailFrame
-import Testing
+import TestFlows
 
 enum AccessTests {
     static func profile() throws -> (MailAccounts, MailAccess) {

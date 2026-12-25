@@ -1,6 +1,6 @@
 import Foundation
 import Mail
-import Testing
+import TestFlows
 
 enum DeliveryStatusTests {
     /// A bounce as Postfix writes it: notice, status, returned headers.

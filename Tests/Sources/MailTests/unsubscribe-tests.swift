@@ -4,7 +4,7 @@ import IO
 import Mail
 @_spi(Testing) import MailIndex
 import SQLite
-import Testing
+import TestFlows
 
 /// Records what a fake transport was asked to do.
 final class Recorder<Value: Sendable>: @unchecked Sendable {

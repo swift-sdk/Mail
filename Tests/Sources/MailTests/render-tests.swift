@@ -1,6 +1,6 @@
 import Foundation
 import Mail
-import Testing
+import TestFlows
 
 enum RenderTests {
     static func textOnly() throws {
@@ -31,7 +31,7 @@ enum RenderTests {
               case .multipart("related", _, let related) = mixed[0].content,
               case .multipart("alternative", _, let alternative) = related[0].content
         else {
-            throw TestFlowAssertionFailure(label: "structure", message: "expected mixed[related[alternative, inline], attachment]")
+            throw TestAssertionFailure(label: "structure", message: "expected mixed[related[alternative, inline], attachment]")
         }
         try Expect.equal(mixed.count, 2, "Mixed holds body and one attachment")
         try Expect.equal(related.count, 2, "Related holds body and one inline image")
@@ -63,14 +63,14 @@ enum RenderTests {
     static func htmlBody() throws {
         let body = try Expect.notNil(MailBody(text: nil, html: "<html><body><p>Hoi <b>Jan</b>,</p><p>Zie bijlage.</p></body></html>"), "HTML body")
         guard case .alternative(let text, let html) = body else {
-            throw TestFlowAssertionFailure(label: "body", message: "expected an alternative body")
+            throw TestAssertionFailure(label: "body", message: "expected an alternative body")
         }
         try Expect.equal(text, "Hoi Jan,\nZie bijlage.", "Text derived from HTML")
         try Expect.isNil(MailBody(text: " ", html: nil), "Empty is no body")
 
         let signed = MailSignature(text: "Levi").signing(.html(html))
         guard case .html(let content) = signed else {
-            throw TestFlowAssertionFailure(label: "signed", message: "expected HTML")
+            throw TestAssertionFailure(label: "signed", message: "expected HTML")
         }
         try Expect.true(content.hasSuffix("<div class=\"signature\">Levi</div>\n</body></html>"), "Signature before </body>: \(content)")
 

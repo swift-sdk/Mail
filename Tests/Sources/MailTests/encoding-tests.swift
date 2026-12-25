@@ -1,6 +1,6 @@
 import Foundation
 import Mail
-import Testing
+import TestFlows
 
 enum EncodingTests {
     static func quotedPrintable() throws {

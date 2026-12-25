@@ -2,29 +2,13 @@ import Foundation
 import IMAP
 import MailConnection
 import SMTP
-import Testing
+import TestFlows
 
 /// Probes real servers without credentials: connect, TLS (implicit or
-/// STARTTLS), greeting and capabilities. Never logs in or sends mail.
-private enum MailLiveFailure: Error {
-    case failed
-}
-
 @main
 struct MailLiveMain {
-    static func main() async throws {
-        let reporter = PlainTextTestReporter(
-            output: ClosureTestTextOutput { text in
-                FileHandle.standardOutput.write(Data(text.utf8))
-            }
-        )
-        let result = await TestRunner.run(
-            MailLiveSuite.suite,
-            sink: reporter
-        )
-        if result.isFailure {
-            throw MailLiveFailure.failed
-        }
+    static func main() async {
+        await TestFlowCLI.run(MailLiveSuite.suite)
     }
 }
 

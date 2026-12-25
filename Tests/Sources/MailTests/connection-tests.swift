@@ -1,7 +1,7 @@
 import Foundation
 import MailConnection
 import Milieu
-import Testing
+import TestFlows
 
 enum ConnectionTests {
     static func saslPlain() throws {
@@ -28,7 +28,7 @@ enum ConnectionTests {
         )
         do {
             _ = try await plaintext.resolveCredentials(using: nil)
-            throw TestFlowAssertionFailure(label: "plaintext-auth", message: "resolution should fail")
+            throw TestAssertionFailure(label: "plaintext-auth", message: "resolution should fail")
         } catch MailConnectionError.authenticationRequiresTLS {
         }
 
@@ -39,7 +39,7 @@ enum ConnectionTests {
         )
         do {
             _ = try await missing.resolveCredentials(using: nil)
-            throw TestFlowAssertionFailure(label: "missing-provider", message: "resolution should fail")
+            throw TestAssertionFailure(label: "missing-provider", message: "resolution should fail")
         } catch MailConnectionError.missingCredentialProvider {
         }
     }

@@ -3,7 +3,7 @@ import Mail
 import MailConnection
 import MailFrame
 import SMTP
-import Testing
+import TestFlows
 import Writers
 import IO
 import Roots
@@ -17,7 +17,7 @@ enum ConfigurationTests {
 
         try Expect.equal(MailConfiguration.directory(environment: ["XDG_CONFIG_HOME": root.path]).standardizedFileURL.path, directory.standardizedFileURL.path, "XDG location")
         if case .missing = MailConfiguration.state(directory: directory) {} else {
-            throw TestFlowAssertionFailure(label: "missing", message: "an empty directory is missing configuration")
+            throw TestAssertionFailure(label: "missing", message: "an empty directory is missing configuration")
         }
 
         func account(_ name: String) -> String {
@@ -37,13 +37,13 @@ enum ConfigurationTests {
 
         let store = MailConfigurationStore(directory: directory, environment: ["PW_HOME": "h", "PW_WORK": "w"])
         guard case .loaded(let accounts) = store.state() else {
-            throw TestFlowAssertionFailure(label: "loaded", message: "two files should merge")
+            throw TestAssertionFailure(label: "loaded", message: "two files should merge")
         }
         try Expect.equal(accounts.accounts.map(\.identifier), ["home", "work"], "Files in name order")
 
         try account("home").write(to: directory.appendingPathComponent("c-again.frame"), atomically: true, encoding: .utf8)
         guard case .invalid(_, let message) = store.state() else {
-            throw TestFlowAssertionFailure(label: "duplicate", message: "a duplicate account name should be refused")
+            throw TestAssertionFailure(label: "duplicate", message: "a duplicate account name should be refused")
         }
         try Expect.contains(message, "also declared in a-home.frame", "Store reloads after a new file and names the other file")
     }
@@ -75,7 +75,7 @@ enum ConfigurationTests {
             """.write(to: directory.appendingPathComponent("providers.frame"), atomically: true, encoding: .utf8)
 
         guard case .loaded(let accounts) = MailConfiguration.state(directory: directory, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "cross-file", message: "references across files should resolve: \(MailConfiguration.state(directory: directory, environment: ["PW": "x"]))")
+            throw TestAssertionFailure(label: "cross-file", message: "references across files should resolve: \(MailConfiguration.state(directory: directory, environment: ["PW": "x"]))")
         }
         let work = try Expect.notNil(accounts.account(named: "work"), "Account from accounts.frame")
         try Expect.equal(work.imap?.server.host, "imap.example.org", "Provider from providers.frame")
@@ -98,7 +98,7 @@ enum ConfigurationTests {
         try "import Mail;\nlet broken: Account = 42;".write(to: practice.appendingPathComponent(".hidden.frame"), atomically: true, encoding: .utf8)
 
         guard case .loaded(let nested) = MailConfiguration.state(directory: directory, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "nested", message: "subdirectory files should load: \(MailConfiguration.state(directory: directory, environment: ["PW": "x"]))")
+            throw TestAssertionFailure(label: "nested", message: "subdirectory files should load: \(MailConfiguration.state(directory: directory, environment: ["PW": "x"]))")
         }
         try Expect.equal(nested.accounts.map(\.identifier), ["work", "practiceMail"], "Top level first, then the subdirectory")
         try Expect.equal(nested.account(named: "practiceMail")?.imap?.server.host, "imap.example.org", "Nested file uses a top-level provider")
@@ -112,7 +112,7 @@ enum ConfigurationTests {
             let levi: Identity = .{ .address = "other@example.org" };
             """.write(to: directory.appendingPathComponent("zz-more.frame"), atomically: true, encoding: .utf8)
         guard case .invalid(let file, let message) = MailConfiguration.state(directory: directory, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "duplicate", message: "a name declared twice should be refused")
+            throw TestAssertionFailure(label: "duplicate", message: "a name declared twice should be refused")
         }
         try Expect.true(file.hasSuffix("zz-more.frame"), "Points at the second declaration")
         try Expect.contains(message, "also declared in providers.frame", "Names the first")
@@ -147,7 +147,7 @@ enum ConfigurationTests {
             MailConfiguration.Source(root: "team", directory: team, group: "team"),
         ]
         guard case .loaded(let accounts) = MailConfiguration.state(sources: sources, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "roots", message: "\(MailConfiguration.state(sources: sources, environment: ["PW": "x"]))")
+            throw TestAssertionFailure(label: "roots", message: "\(MailConfiguration.state(sources: sources, environment: ["PW": "x"]))")
         }
         try Expect.equal(accounts.accounts.map(\.identifier), ["mine", "contact", "desk"], "Your own first, then the shared root")
         try Expect.equal(accounts.accounts.map(\.group), ["shop", "team", "shop"], "Subfolder group, else the root's")
@@ -157,14 +157,14 @@ enum ConfigurationTests {
             let contact: Account = .{ .provider = shop, .username = "c", .password = .{ .env = "PW" }, .identities = [.{ .address = "c@example.org" }] };
             """, own.appendingPathComponent("contact.frame"))
         guard case .invalid(_, let duplicate) = MailConfiguration.state(sources: sources, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "duplicate", message: "a name in two roots should be refused")
+            throw TestAssertionFailure(label: "duplicate", message: "a name in two roots should be refused")
         }
         try Expect.contains(duplicate, "also declared in contact.frame", "Names the other file")
         try FileSystem.default.remove(own.appendingPathComponent("contact.frame"))
 
         try write("", team.appendingPathComponent("shop/.access.frame.icloud"))
         guard case .invalid(let file, let message) = MailConfiguration.state(sources: sources, environment: ["PW": "x"]) else {
-            throw TestFlowAssertionFailure(label: "icloud", message: "an evicted file should stop loading")
+            throw TestAssertionFailure(label: "icloud", message: "an evicted file should stop loading")
         }
         try Expect.true(file.hasSuffix("shop/access.frame"), "Names the missing file")
         try Expect.contains(message, "not downloaded", "Says why")

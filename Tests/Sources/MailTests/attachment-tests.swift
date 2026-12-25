@@ -1,7 +1,7 @@
 import Foundation
 import IMAP
 import Mail
-import Testing
+import TestFlows
 
 /// Which MIME leaves are body text, attachments or inline body parts.
 enum AttachmentTests {
@@ -115,7 +115,7 @@ enum AttachmentTests {
                 + " \"mixed\"))"
         )
         guard case .data(let values) = response, let items = values.last?.list, items.count == 4 else {
-            throw TestFlowAssertionFailure(label: "bodystructure", message: "expected a fetch")
+            throw TestAssertionFailure(label: "bodystructure", message: "expected a fetch")
         }
         let structure = try IMAPBodyStructure(items[3])
         try Expect.equal(structure.parts[1].id, "<logo@example.org>", "Content-ID kept")
@@ -140,7 +140,7 @@ private extension IMAPResponse {
         _ index: Int
     ) throws -> IMAPValue {
         guard case .data(let values) = self, let items = values.last?.list, items.count > index else {
-            throw TestFlowAssertionFailure(label: "fetch", message: "expected a fetch")
+            throw TestAssertionFailure(label: "fetch", message: "expected a fetch")
         }
         return items[index]
     }

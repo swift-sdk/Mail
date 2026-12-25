@@ -1,25 +1,10 @@
 import Foundation
-import Testing
-
-private enum MailTestingFailure: Error {
-    case failed
-}
+import TestFlows
 
 @main
 struct MailTestingMain {
-    static func main() async throws {
-        let reporter = PlainTextTestReporter(
-            output: ClosureTestTextOutput { text in
-                FileHandle.standardOutput.write(Data(text.utf8))
-            }
-        )
-        let result = await TestRunner.run(
-            MailTestSuite.suite,
-            sink: reporter
-        )
-        if result.isFailure {
-            throw MailTestingFailure.failed
-        }
+    static func main() async {
+        await TestFlowCLI.run(MailTestSuite.suite)
     }
 }
 

@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 import MailConnection
-import Testing
+import TestFlows
 
 enum IMAPChangeTests {
     static func uidSets() throws {
@@ -31,11 +31,11 @@ enum IMAPChangeTests {
                 + " \"mixed\" (\"boundary\" \"b1\") NIL NIL NIL))"
         )
         guard case .data(let values) = response, let items = values.last?.list, items.count == 4 else {
-            throw TestFlowAssertionFailure(label: "bodystructure", message: "expected a fetch")
+            throw TestAssertionFailure(label: "bodystructure", message: "expected a fetch")
         }
         let structure = try IMAPBodyStructure(items[3])
         guard case .multipart(let subtype, let parts) = structure else {
-            throw TestFlowAssertionFailure(label: "bodystructure", message: "expected multipart")
+            throw TestAssertionFailure(label: "bodystructure", message: "expected multipart")
         }
         try Expect.equal(subtype, "mixed", "Multipart subtype")
         try Expect.equal(parts.count, 4, "Top-level parts")
@@ -72,7 +72,7 @@ enum IMAPChangeTests {
 
         do {
             try await session.store([.flagged], on: [IMAPUID(5)])
-            throw TestFlowAssertionFailure(label: "store", message: "changes need a writable selection")
+            throw TestAssertionFailure(label: "store", message: "changes need a writable selection")
         } catch IMAPError.notWritable(let mailbox) {
             try Expect.equal(mailbox, nil, "Nothing selected")
         }
@@ -139,7 +139,7 @@ enum IMAPChangeTests {
         try await plain.select("INBOX", readOnly: false)
         do {
             try await plain.move([IMAPUID(1)], to: "Pruned")
-            throw TestFlowAssertionFailure(label: "move", message: "must not fall back to a plain EXPUNGE")
+            throw TestAssertionFailure(label: "move", message: "must not fall back to a plain EXPUNGE")
         } catch IMAPError.unsupported(let capability) {
             try Expect.equal(capability, "MOVE or UIDPLUS", "Names what is missing")
         }

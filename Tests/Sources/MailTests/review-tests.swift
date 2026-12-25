@@ -2,7 +2,7 @@ import Foundation
 import IMAP
 import Mail
 @_spi(Testing) import MailIndex
-import Testing
+import TestFlows
 
 enum ReviewTests {
     static let pdf = "((\"text\" \"plain\" NIL NIL NIL \"7bit\" 100 3) (\"application\" \"pdf\" NIL NIL NIL \"base64\" 40000 NIL (\"attachment\" (\"filename\" \"factuur.pdf\")) NIL NIL) \"mixed\")"

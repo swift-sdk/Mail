@@ -3,7 +3,7 @@ import IMAP
 import Mail
 import MailConnection
 import SMTP
-import Testing
+import TestFlows
 
 enum SMTPExtensionTests {
     static let ehloWithDSN = [

@@ -4,7 +4,7 @@ import Mail
 import MailConnection
 import MailFrame
 import SMTP
-import Testing
+import TestFlows
 
 enum ErrorTests {
     static func imapNamesTheFailure() throws {
@@ -69,7 +69,7 @@ enum ErrorTests {
     static func addressesAndAccess() throws {
         do {
             _ = try EmailAddress("noor.example.org")
-            throw TestFlowAssertionFailure(label: "address", message: "expected a failure")
+            throw TestAssertionFailure(label: "address", message: "expected a failure")
         } catch {
             try Expect.equal(error.report.diagnostic.identity?.raw, "mail.address.missing_at", "An address error has a stable code")
             try Expect.equal(error.explanation, "Not a valid email address. It has no @.", "It says what is wrong")

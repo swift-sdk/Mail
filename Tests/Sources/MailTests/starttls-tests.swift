@@ -4,7 +4,7 @@ import Mail
 import MailConnection
 import MailFrame
 import SMTP
-import Testing
+import TestFlows
 
 enum StartTLSTests {
     static func smtp() async throws {
@@ -52,7 +52,7 @@ enum StartTLSTests {
                 to: [try EmailAddress("b@example.com")],
                 credentials: MailCredentials(username: "a", password: "secret")
             )
-            throw TestFlowAssertionFailure(label: "starttls", message: "should refuse")
+            throw TestAssertionFailure(label: "starttls", message: "should refuse")
         } catch MailConnectionError.startTLSUnavailable {
         }
         try Expect.false(await transport.commands().contains { $0.hasPrefix("AUTH") }, "Password never sent in the clear")
